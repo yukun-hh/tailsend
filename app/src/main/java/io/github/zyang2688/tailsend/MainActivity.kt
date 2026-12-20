@@ -36,7 +36,9 @@ class MainActivity : Activity() {
     private lateinit var topBar: View
     private lateinit var bigTitle: View
     private var sendTo = "" // 选文件回来后发给谁
-    private var visible = false
+    var visible = false; private set
+    /** 去选文件或系统设置页了：这时不算离开 App。 */
+    var away = false
     private var first = true
     private val thumbs = HashMap<String, Bitmap>()
     private val asked = HashSet<String>() // 已经弹过的收文件请求
@@ -52,6 +54,7 @@ class MainActivity : Activity() {
         when (ev.optString("type")) {
             "request" -> if (!ev.optBoolean("auto") && !app.ballTakes(ev.optString("fingerprint"))) askRequest(ev)
         }
+        app.extra?.event(this, ev)
         render()
     }
     private val tick = object : Runnable {
@@ -119,7 +122,10 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         visible = true
+        app.uiVisible = true
+        away = false
         app.listen(listener)
+        app.extra?.resume(this)
         app.refreshNetwork()
         Thread { app.engine.refresh() }.start()
         TailService.start(this) // 刚给了悬浮窗权限回来，要把球显示出来
@@ -129,6 +135,8 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         visible = false
+        app.uiVisible = false
+        app.extra?.pause(this)
         app.unlisten(listener)
         app.main.removeCallbacks(tick)
         super.onPause()
@@ -169,7 +177,8 @@ class MainActivity : Activity() {
         val matched = app.history.filter { histFilter == null || group(it) == histFilter }
         val hist = matched // 最多 80 条，全放进内嵌滚动里
         specs += Spec("received", "$histFilter ${matched.size} ${groups.size} " + hist.joinToString { it.uri + it.time + ago(it.time) }) { receivedSection(hist, matched.size) }
-        specs += Spec("settings", listOf(app.alias, app.pin.isEmpty(), app.autoMode, app.balls.size, app.lan, app.control, app.hostname, app.autoCopy, app.panelHours, batteryFree(), app.keepAlive).toString()) { settingsSection() }
+        specs += Spec("settings", listOf(app.alias, app.pin.isEmpty(), app.autoMode, app.balls.size, app.lan, app.control, app.hostname, app.autoCopy, app.panelHours, batteryFree(), app.keepAlive,
+            app.extra?.settingsSig()).toString()) { settingsSection() }
 
         // 不要了的块：收起（有过渡）
         val keys = specs.map { it.key }.toSet()
@@ -353,12 +362,14 @@ class MainActivity : Activity() {
             .setType(if (types.size == 1) types[0] else "*/*")
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types)
+        away = true
         startActivityForResult(intent, PICK)
     }
 
     @Deprecated("Activity 自带的就够用")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (app.extra?.result(this, requestCode, resultCode) == true) return
         if (requestCode != PICK || resultCode != RESULT_OK || data == null) return
         val uris = mutableListOf<Uri>()
         data.clipData?.let { c -> for (i in 0 until c.itemCount) uris += c.getItemAt(i).uri }
@@ -513,6 +524,7 @@ class MainActivity : Activity() {
                 Action(if (h == app.panelHours) "$label ✓" else label, bold = h == app.panelHours) { app.panelHours = h; app.dispatch(JSONObject().put("type", "panel")); render() }
             })
         }
+        app.extra?.settings(this@MainActivity, this)
         addView(row("局域网", "在 Wi-Fi 里和 LocalSend 互相发现、收发", trailing = toggle(app.lan) { app.lan = it; app.main.postDelayed({ render() }, 600) }))
         item("Headscale 地址", app.control.ifEmpty { "Tailscale 官方" }.removePrefix("https://")) { askControl { } }
         item("tailnet 里的名字", app.hostname) { prompt("tailnet 里的名字", "下次登录时生效", app.hostname) { app.hostname = it } }
@@ -524,7 +536,6 @@ class MainActivity : Activity() {
         })
     }
 
-    @Suppress("FunctionName")
     private fun BuildConfigName() = try { packageManager.getPackageInfo(packageName, 0).versionName } catch (e: Exception) { "" }
 
     // ---------- 收文件请求 ----------

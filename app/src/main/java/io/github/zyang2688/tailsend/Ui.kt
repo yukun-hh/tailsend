@@ -156,7 +156,9 @@ class Toggle(context: Context, private var on: Boolean, private val set: (Boolea
             on = !on
             anim?.cancel()
             anim = springValue(pos, if (on) 1f else 0f, Spring.SNAPPY) { pos = it; invalidate() }
-            set(on)
+            // 等滑块滑完再生效：有的开关一改就重建整块设置，马上调会把这个开关连同动画一起换掉，看着就是“硬切”
+            val v = on
+            postDelayed({ if (on == v) set(v) }, Spring.SNAPPY.duration - 80)
         }
         setOnTouchListener { _, e ->
             when (e.actionMasked) {

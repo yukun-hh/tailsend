@@ -124,6 +124,12 @@ class TailApp : Application(), Platform {
     val requests = linkedMapOf<String, JSONObject>()
     /** 进行中的发送：id → 最近一次事件。 */
     val sends = linkedMapOf<String, JSONObject>()
+    /** 本机编的版本才有的额外功能（见 Extra）。 */
+    val extra: Extra? by lazy { Extra.load() }
+    /** 主界面开着。 */
+    @Volatile var uiVisible = false
+    /** 正在收或发。 */
+    fun busy() = receiving != null || sends.values.any { it.optString("state") !in setOf("done", "failed", "canceled") }
     /** 正在收的：最近一次 receive 事件。 */
     var receiving: JSONObject? = null
         private set
@@ -157,6 +163,7 @@ class TailApp : Application(), Platform {
         waiting = engine.registered()
         main.postDelayed({ begin() }, 1000)
         TailService.start(this)
+        extra?.start(this)
     }
 
     // ---------- 设置 ----------
@@ -166,8 +173,18 @@ class TailApp : Application(), Platform {
     private fun putFlag(key: String, value: Boolean) { prefs.edit().putBoolean(key, value).apply(); pushConfig() }
 
     /** 别人那里显示的默认名字：系统设置里的设备名（“Xiaomi 15 Pro”），没有才用厂商 + 型号代码。 */
-    val defaultAlias get() = (try { Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) } catch (e: Exception) { null })?.trim()?.ifEmpty { null }
-        ?: (Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL).trim()
+    val defaultAlias get() = systemDeviceName() ?: (Build.MANUFACTURER.replaceFirstChar { it.uppercase() } + " " + Build.MODEL).trim()
+
+    /**
+     * 系统里给人看的设备名。小米的 device_name 是“Xiaomi 15 Pro”；鸿蒙的 device_name 只是型号代码“MRO-W00”，
+     * 它自己的名字在 unified_default_device_name（“MatePad Pro”）。用户改过的显示名带华为账号 ID，不用。
+     */
+    private fun systemDeviceName(): String? {
+        fun global(key: String) = try { Settings.Global.getString(contentResolver, key)?.trim()?.ifEmpty { null } } catch (e: Exception) { null }
+        val name = global(Settings.Global.DEVICE_NAME)
+        if (name != null && !name.equals(Build.MODEL, ignoreCase = true)) return name
+        return global("unified_default_device_name") ?: name
+    }
     var alias: String get() = str("alias", defaultAlias); set(v) = put("alias", v.trim())
     var pin: String get() = str("pin"); set(v) = put("pin", v.trim())
     /** 自动接收：off 每次问；tailnet 只对经 tailnet 来的不问；all 谁发都收。 */
@@ -199,7 +216,7 @@ class TailApp : Application(), Platform {
      */
     private fun defaultHostname(): String {
         fun slug(s: String?) = (s ?: "").lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').take(40)
-        val named = slug(try { Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME) } catch (e: Exception) { null })
+        val named = slug(systemDeviceName())
         return named.ifEmpty { slug(Build.MODEL) }.ifEmpty { "android" } + "-tailsend"
     }
 

@@ -1,4 +1,9 @@
+import java.util.Properties
+
 plugins { id("com.android.application") }
+
+// 版本号在仓库根目录的 version.properties
+val version = Properties().apply { rootProject.file("version.properties").inputStream().use { load(it) } }
 
 android {
     namespace = "io.github.zyang2688.tailsend"
@@ -7,8 +12,8 @@ android {
         applicationId = "io.github.zyang2688.tailsend"
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = version.getProperty("code").toInt()
+        versionName = version.getProperty("name")
         ndk { abiFilters += "arm64-v8a" }
     }
     buildTypes {
@@ -23,3 +28,6 @@ android {
 dependencies {
     implementation(files("libs/core.aar")) // 由 core/ 编译出来，见 build.sh
 }
+
+// 本机才有的额外功能放在仓库根目录的 local/（不进仓库，见 Extra.kt）：有就编进来
+rootProject.file("local/app.gradle").takeIf { it.exists() }?.let { apply(from = it) }

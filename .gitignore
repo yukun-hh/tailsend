@@ -10,7 +10,8 @@ env.sh
 signing.properties
 app/libs/
 
-# 本机工具和截图附件
+# 本机工具和截图附件；local/ 是只给自己用的额外功能（见 app/.../Extra.kt）
+/local/
 .cloudcli/
 # Mac 编译产物
 mac/build/
