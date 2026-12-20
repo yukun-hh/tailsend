@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8">
+<style>
+*{box-sizing:border-box;margin:0}
+body{font-family:-apple-system,"PingFang SC",sans-serif;width:1240px;background:#f4f4f6;color:#222;padding:24px}
+h1{font-size:22px;margin-bottom:4px}
+.sub{color:#777;font-size:13px;margin-bottom:18px}
+.row{display:flex;gap:16px;margin-bottom:16px;align-items:stretch}
+.label{width:150px;flex:none;padding-top:10px}
+.label b{font-size:20px;display:block}
+.label span{font-size:12px;color:#666;line-height:1.5;display:block;margin-top:4px}
+.bg{flex:1;border-radius:14px;padding:18px 10px 12px;display:flex;justify-content:space-around;align-items:flex-end}
+.dark{background:linear-gradient(135deg,#1d3557,#2a2a40 60%,#3a2b3f)}
+.light{background:linear-gradient(135deg,#dfe9f3,#f7f0e6 60%,#e8eef7)}
+.cell{display:flex;flex-direction:column;align-items:center;gap:6px;width:84px}
+.state{font-size:10px;opacity:.6}
+.dark .state{color:#fff}
+.slot{height:78px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;position:relative}
+
+/* A 现在的：半透明 + 蓝字 + 绿点 */
+.a .orb{width:54px;height:54px;border-radius:50%;position:relative;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:18px;box-shadow:0 3px 9px rgba(0,0,0,.28)}
+.dark .a .orb{background:linear-gradient(#3d3d3df0,#242424f0);border:.5px solid #ffffff29;color:#0A84FF}
+.light .a .orb{background:linear-gradient(#fffffff5,#ebebebf5);border:.5px solid #0000001a;color:#007AFF}
+.a .orb.off{opacity:.82;color:#8e8e93!important}
+.a .orb.drag{background:linear-gradient(#4da3ff,#0a84ff)!important;color:#fff!important;transform:scale(1.15)}
+.a .dot{position:absolute;right:2px;bottom:2px;width:12px;height:12px;border-radius:50%;background:#30D158;border:2px solid #242424}
+.light .a .dot{border-color:#ebebeb}
+.a .off .dot{background:#8e8e93}
+.a .name{margin-top:8px;font-size:10px;padding:1px 7px;border-radius:8px}
+.dark .a .name{background:#292929e0;color:#ffffffd9;border:.5px solid #ffffff1f}
+.light .a .name{background:#ffffffeb;color:#000000d9;border:.5px solid #00000014}
+
+/* B 彩色头像 */
+.b .orb{width:54px;height:54px;border-radius:50%;position:relative;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px;color:#fff;background:linear-gradient(145deg,#ff9f5a,#ff5e7e);box-shadow:0 4px 12px rgba(255,94,126,.45),inset 0 1px 0 #ffffff55}
+.b .orb.off{filter:grayscale(1);opacity:.7;box-shadow:0 3px 8px rgba(0,0,0,.25)}
+.b .orb.drag{transform:scale(1.18);box-shadow:0 0 0 4px #fff,0 0 0 8px #ff5e7e88,0 6px 16px rgba(0,0,0,.3)}
+.b .dot{position:absolute;right:1px;bottom:1px;width:13px;height:13px;border-radius:50%;background:#30D158;border:2.5px solid #fff}
+.b .off .dot{background:#8e8e93}
+.b .name{margin-top:7px;font-size:11px;font-weight:600}
+.dark .b .name{color:#fff;text-shadow:0 1px 3px rgba(0,0,0,.7)}
+.light .b .name{color:#222;text-shadow:0 1px 2px rgba(255,255,255,.9)}
+
+/* C 设备图标（像隔空投送） */
+.c .orb{width:56px;height:56px;border-radius:50%;position:relative;display:flex;align-items:center;justify-content:center;backdrop-filter:blur(10px)}
+.dark .c .orb{background:#ffffff26;border:1px solid #ffffff33;color:#fff}
+.light .c .orb{background:#ffffffb3;border:1px solid #0000000f;color:#1c1c1e;box-shadow:0 3px 10px rgba(0,0,0,.12)}
+.c .orb svg{width:28px;height:28px}
+.c .orb.off{opacity:.5}
+.c .orb.drag{background:#0A84FF!important;color:#fff!important;transform:scale(1.15);border-color:transparent}
+.c .dot{position:absolute;right:3px;bottom:3px;width:11px;height:11px;border-radius:50%;background:#30D158;border:2px solid #fff}
+.c .off .dot{background:#8e8e93}
+.c .name{margin-top:6px;font-size:11px;font-weight:500;text-align:center;line-height:1.25}
+.dark .c .name{color:#fff}
+.c .name small{display:block;font-size:9px;opacity:.6;font-weight:400}
+
+/* D 贴边胶囊 */
+.d .pill{height:34px;border-radius:17px;display:flex;align-items:center;gap:7px;padding:0 12px 0 5px;font-size:12px;font-weight:600;position:relative;white-space:nowrap}
+.dark .d .pill{background:#1c1c1ee6;color:#fff;border:.5px solid #ffffff22;box-shadow:0 4px 12px rgba(0,0,0,.35)}
+.light .d .pill{background:#ffffffeb;color:#1c1c1e;border:.5px solid #00000012;box-shadow:0 4px 12px rgba(0,0,0,.12)}
+.d .av{width:24px;height:24px;border-radius:50%;background:linear-gradient(145deg,#5ac8fa,#007aff);color:#fff;font-size:11px;display:flex;align-items:center;justify-content:center;font-weight:700}
+.d .pill.off{opacity:.6}.d .pill.off .av{background:#8e8e93}
+.d .pill.drag{background:#0A84FF!important;color:#fff!important;transform:scale(1.08)}
+.d .pill.drag .av{background:#fff;color:#0A84FF}
+
+/* E 光环 */
+.e .orb{width:52px;height:52px;border-radius:50%;position:relative;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:17px;color:#fff;background:#1c1c1e;box-shadow:0 0 0 3px #1c1c1e,0 0 0 5.5px transparent,0 4px 12px rgba(0,0,0,.35)}
+.e .orb::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:conic-gradient(#5ac8fa,#007aff,#af52de,#ff2d55,#ff9500,#5ac8fa);z-index:-1}
+.e .wrap{position:relative;z-index:0}
+.e .orb.off::before{background:#8e8e93}
+.e .orb.off{color:#aaa}
+.e .orb.drag{transform:scale(1.15);background:#0A84FF}
+.e .name{margin-top:10px;font-size:10px;font-weight:600;padding:2px 8px;border-radius:9px;background:#1c1c1ee0;color:#fff}
+
+/* 共用：角标、请求光圈、进度 */
+.badge{position:absolute;top:-3px;right:-3px;min-width:20px;height:20px;border-radius:10px;background:#FF3B30;color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;z-index:3}
+.halo{position:absolute;inset:-9px;border-radius:50%;border:3px solid #ff3b30aa}
+.prog{position:absolute;inset:-1px;border-radius:50%;background:conic-gradient(#0A84FF 0 62%,transparent 62%);-webkit-mask:radial-gradient(circle,transparent 23px,#000 23.5px,#000 27px,transparent 27.5px);mask:radial-gradient(circle,transparent 23px,#000 23.5px,#000 27px,transparent 27.5px)}
+.d .badge{top:-6px;right:-6px}
+</style></head><body>
+<h1>设备悬浮球：5 种风格</h1>
+<div class="sub">每行一种风格；左边深色壁纸、右边浅色壁纸；每格依次是：在线 / 离线 / 拖东西上来 / 有请求等你点 / 正在传输。名字用“平板”举例。</div>
+<div id="rows"></div>
+<script>
+const tablet='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="2.5" width="16" height="19" rx="2.5"/><circle cx="12" cy="18.5" r=".9" fill="currentColor"/></svg>';
+const styles=[
+ ['A','现在这版','半透明圆 + 蓝色简称 + 在线绿点 + 名字小标签'],
+ ['B','彩色头像','每台设备自动一个颜色的实心渐变圆，白色简称，像通讯录头像'],
+ ['C','设备图标','毛玻璃圆里是设备类型图标（平板 / 电脑 / 手机），名字在下面，像隔空投送'],
+ ['D','贴边胶囊','横向小胶囊：小头像 + 名字，占地最小，适合贴在屏幕边上'],
+ ['E','彩色光环','深色圆 + 外圈彩色渐变光环（在线时亮、离线变灰）'],
+];
+const states=['在线','离线','拖上来','有请求','传输中'];
+function cell(k,st){
+  const off=st==='离线'?' off':'', drag=st==='拖上来'?' drag':'';
+  const extra=(st==='有请求'?'<div class="badge">!</div>':'')+(st==='传输中'?'<div class="prog"></div>':'');
+  const halo=st==='有请求'?'<div class="halo"></div>':'';
+  if(k==='D') return `<div class="pill${off}${drag}"><div class="av">平板</div>平板${st==='有请求'?'<div class="badge">!</div>':''}${st==='传输中'?' <span style="opacity:.6;font-weight:500">62%</span>':''}</div>`;
+  if(k==='C') return `<div class="orb${off}${drag}">${halo}${tablet}<div class="dot"></div>${extra}</div><div class="name">平板<small>${st==='离线'?'离线':'局域网'}</small></div>`;
+  if(k==='E') return `<div class="wrap"><div class="orb${off}${drag}">${halo}平板${extra}</div></div><div class="name">平板</div>`;
+  return `<div class="orb${off}${drag}">${halo}平板<div class="dot"></div>${extra}</div><div class="name">平板</div>`;
+}
+let html='';
+for(const [k,t,d] of styles){
+  const bgs=['dark','light'].map(bg=>`<div class="bg ${bg}">`+states.map(st=>`<div class="cell"><div class="slot ${k.toLowerCase()}">${cell(k,st)}</div><div class="state">${st}</div></div>`).join('')+'</div>').join('');
+  html+=`<div class="row"><div class="label"><b>${k} · ${t}</b><span>${d}</span></div>${bgs}</div>`;
+}
+document.getElementById('rows').innerHTML=html;
+</script></body></html>

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg">#000000</color>
+    <color name="card">#1C1C1E</color>
+    <color name="fg">#F2F2F7</color>
+    <color name="muted">#8D8D93</color>
+    <color name="line">#38383A</color>
+    <color name="accent">#0A84FF</color>
+    <color name="good">#30D158</color>
+    <color name="warn">#FF9F0A</color>
+    <color name="bad">#FF453A</color>
+    <color name="chip">#1E2A40</color>
+    <color name="press">#3A3A3C</color>
+    <color name="chevron">#5A5A5E</color>
+    <color name="fill">#2C2C2E</color>
+    <color name="fill_strong">#39393D</color>
+    <color name="sheet">#2C2C2E</color>
+    <color name="bar">#0E0E10</color>
+</resources>

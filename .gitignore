@@ -1,0 +1,18 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.DS_Store
+env.sh
+# 签名密钥绝不能进来
+*.jks
+*.keystore
+signing.properties
+app/libs/
+
+# 本机工具和截图附件
+.cloudcli/
+# Mac 编译产物
+mac/build/
+*.apk
+*.aar
