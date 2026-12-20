@@ -4,8 +4,6 @@
 
 *A LocalSend-compatible file sharing app for Android and macOS that also works over your own Headscale/Tailscale tailnet, with one draggable floating bubble per device — drop anything on a bubble to send it there.*
 
-![悬浮球样式](docs/bubble-styles.png)
-
 ## 功能
 
 - **每台设备一个悬浮球**：样式类似“隔空投送”，圆里是设备图标和名字；拖东西上去出现蓝色波纹，传输时外圈显示进度，完成打勾，失败摇一下。每个球可以单独打开、隐藏、改名、换图标。
