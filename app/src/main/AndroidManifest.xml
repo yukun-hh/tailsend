@@ -64,6 +64,19 @@
             android:exported="false"
             android:taskAffinity=""
             android:theme="@style/Theme.Tail.Clear" />
+        <!-- 截图发送用的无障碍服务：只截屏（打开后截图不再每次弹“共享屏幕”） -->
+        <service
+            android:name=".ShotAccess"
+            android:exported="true"
+            android:label="@string/shot_access"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/shot_access" />
+        </service>
         <service
             android:name=".TailService"
             android:exported="false"

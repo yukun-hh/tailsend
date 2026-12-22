@@ -39,7 +39,8 @@ import kotlin.math.min
 /**
  * 球菜单“截图发送…”：藏起所有球和面板，用 MediaProjection 抓一帧整屏，全屏预览里可以拖框裁剪，点“发送”发给这台设备。
  *
- * 要系统的录屏授权（CaptureActivity 弹系统确认框）。安卓 14 以前授权一次能反复截，留 5 分钟（期间状态栏有投屏图标）
+ * 打开了 TailSend 的无障碍服务（ShotAccess，安卓 11 起）就用它截，不弹任何确认、状态栏也没有投屏图标；
+ * 没打开就用 MediaProjection，要系统的录屏授权（CaptureActivity 弹系统确认框）。安卓 14 以前授权一次能反复截，留 5 分钟（期间状态栏有投屏图标）
  * 没再截就放掉；14 起系统规定一次授权只能用一回，所以每次都会问。用户取消授权或取消预览时什么都不发，也不提示。
  */
 class Shooter(private val service: TailService, private val balls: Balls) {
@@ -59,8 +60,9 @@ class Shooter(private val service: TailService, private val balls: Balls) {
 
     fun start(ballId: String) {
         if (busy) return
+        ShotAccess.instance?.let { acc -> shoot(ballId, { then -> acc.grab(then) }, null); return }
         val p = projection
-        if (p != null) { shoot(ballId, p); return }
+        if (p != null) { shoot(ballId, { then -> grab(p, then) }, p); return }
         pending = ballId
         try {
             service.startActivity(Intent(service, CaptureActivity::class.java)
@@ -86,7 +88,7 @@ class Shooter(private val service: TailService, private val balls: Balls) {
             }
         }, app.main)
         projection = p
-        app.main.postDelayed({ shoot(id, p) }, 350) // 等授权框退场
+        app.main.postDelayed({ shoot(id, { then -> grab(p, then) }, p) }, 350) // 等授权框退场
     }
 
     fun denied() { pending = null }
@@ -99,14 +101,15 @@ class Shooter(private val service: TailService, private val balls: Balls) {
         thread.quitSafely()
     }
 
-    private fun shoot(ballId: String, p: MediaProjection) {
+    /** p：用 MediaProjection 截时给，截完按规矩放掉或留一会儿。 */
+    private fun shoot(ballId: String, grabber: ((Bitmap?) -> Unit) -> Unit, p: MediaProjection?) {
         busy = true
         app.main.removeCallbacks(release)
         balls.conceal()
         // 等球和面板真的从屏幕上消失再抓
         app.main.postDelayed({
-            grab(p) { bmp ->
-                if (oneShot) p.stop() else app.main.postDelayed(release, 5 * 60_000L)
+            grabber { bmp ->
+                if (p != null) { if (oneShot) p.stop() else app.main.postDelayed(release, 5 * 60_000L) }
                 if (bmp == null) {
                     balls.reveal(); busy = false
                     app.toast("截图失败")
@@ -430,5 +433,51 @@ class CaptureActivity : Activity() {
         finish()
         @Suppress("DEPRECATION")
         overridePendingTransition(0, 0)
+    }
+}
+
+/**
+ * 只用来截图的无障碍服务（安卓 11 起有 takeScreenshot）。用户在系统“无障碍”里打开后，截图不用每次确认。
+ * 不读窗口内容、不处理任何事件（见 res/xml/shot_access.xml）。
+ */
+class ShotAccess : android.accessibilityservice.AccessibilityService() {
+    override fun onServiceConnected() { instance = this }
+    override fun onUnbind(intent: Intent?): Boolean { if (instance === this) instance = null; return super.onUnbind(intent) }
+    override fun onDestroy() { if (instance === this) instance = null; super.onDestroy() }
+    override fun onAccessibilityEvent(event: android.view.accessibility.AccessibilityEvent?) {}
+    override fun onInterrupt() {}
+
+    /** 截整屏，结果在主线程给。 */
+    fun grab(then: (Bitmap?) -> Unit) {
+        if (Build.VERSION.SDK_INT < 30) { then(null); return }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(result: ScreenshotResult) {
+                    val hb = result.hardwareBuffer
+                    // 硬件位图不能裁剪、压缩：拷一份普通的
+                    val bmp = try { Bitmap.wrapHardwareBuffer(hb, result.colorSpace)?.copy(Bitmap.Config.ARGB_8888, false) } catch (e: Exception) {
+                        android.util.Log.w(TailApp.TAG, "shot", e); null
+                    } finally { hb.close() }
+                    then(bmp)
+                }
+                override fun onFailure(code: Int) {
+                    android.util.Log.w(TailApp.TAG, "无障碍截图失败：$code")
+                    then(null)
+                }
+            })
+        } catch (e: Exception) {
+            android.util.Log.w(TailApp.TAG, "shot", e)
+            then(null)
+        }
+    }
+
+    companion object {
+        @Volatile var instance: ShotAccess? = null
+            private set
+
+        /** 系统设置里打开了（服务可能还没连上）。 */
+        fun enabled(c: Context): Boolean = Build.VERSION.SDK_INT >= 30 &&
+            (android.provider.Settings.Secure.getString(c.contentResolver, android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
+                .split(':').any { it.equals("${c.packageName}/${ShotAccess::class.java.name}", true) || it.equals("${c.packageName}/.ShotAccess", true) }
     }
 }

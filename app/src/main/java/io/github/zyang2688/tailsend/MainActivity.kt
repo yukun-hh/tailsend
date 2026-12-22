@@ -177,7 +177,7 @@ class MainActivity : Activity() {
         val matched = app.history.filter { histFilter == null || group(it) == histFilter }
         val hist = matched // 最多 80 条，全放进内嵌滚动里
         specs += Spec("received", "$histFilter ${matched.size} ${groups.size} " + hist.joinToString { it.uri + it.time + ago(it.time) }) { receivedSection(hist, matched.size) }
-        specs += Spec("settings", listOf(app.alias, app.pin.isEmpty(), app.autoMode, app.balls.size, app.lan, app.control, app.hostname, app.autoCopy, app.panelHours, batteryFree(), app.keepAlive, app.hideOffline,
+        specs += Spec("settings", listOf(app.alias, app.pin.isEmpty(), app.autoMode, app.balls.size, app.lan, app.control, app.hostname, app.autoCopy, app.panelHours, batteryFree(), app.keepAlive, app.hideOffline, ShotAccess.enabled(this),
             app.extra?.settingsSig()).toString()) { settingsSection() }
 
         // 不要了的块：收起（有过渡）
@@ -316,6 +316,32 @@ class MainActivity : Activity() {
             app.setNick(d.key, Nick(title.text.toString().trim(), label.text.toString().trim().take(6), n.color, icon))
             render()
         }))
+    }
+
+    private fun LinearLayout.item2(title: String, sub: String, value: String, onClick: () -> Unit) =
+        addView(row(title, sub, value = value, chevron = true, onClick = onClick))
+
+    /** 无障碍截图：说清楚只用来截图，然后去系统的无障碍设置里打开。 */
+    private fun shotAccess(on: Boolean) {
+        // 先试直接打开这一项的页面（新系统有）；不行就打开无障碍列表，并请系统高亮这一项
+        val me = android.content.ComponentName(this, ShotAccess::class.java).flattenToString()
+        fun open() {
+            try {
+                startActivity(Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME, me))
+                return
+            } catch (_: Exception) {}
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .putExtra(":settings:fragment_args_key", me)
+                    .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", me) }))
+            } catch (e: Exception) { app.toast("打不开无障碍设置") }
+        }
+        if (on) { open(); return }
+        alert("截图不用每次确认",
+            "在接下来的“无障碍”设置里找到“TailSend 截图”并打开（华为在最下面的“已安装的服务”里，小米在“已下载的应用”里）。" +
+                "系统会提示这是敏感权限；它只用来截屏，不读屏幕上的文字，也不监听你的操作。\n\n" +
+                "如果开关是灰的、点不动：先到 应用信息 → 右上角 ⋮ → “允许受限制的设置”，再回来打开。",
+            actions = listOf(Action("取消"), Action("去打开", bold = true) { open() }))
     }
 
     private fun batteryFree() = getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
@@ -513,6 +539,11 @@ class MainActivity : Activity() {
         addView(row("悬浮球", value = if (app.balls.isEmpty()) "没开" else "${app.balls.size} 个"))
         addView(row("离线设备的球先藏起来", if (app.hideOffline) "离线超过 20 秒就藏起来，在线了再出现" else "一直显示，离线时变淡",
             trailing = toggle(app.hideOffline) { app.hideOffline = it; render() }))
+        if (Build.VERSION.SDK_INT >= 30) {
+            val on = ShotAccess.enabled(this@MainActivity)
+            item2("截图不用每次确认", if (on) "已开启：截图不再弹“共享屏幕”" else "打开 TailSend 的无障碍截图，悬浮球截图就不用每次点“允许”",
+                if (on) "已开启" else "去开启") { shotAccess(on) }
+        }
         addView(row("常驻后台", if (app.keepAlive) "划掉 App、开机后也在后台收发，悬浮球一直在" else "从最近任务划掉 App 就完全退出，开机也不自动启动",
             trailing = toggle(app.keepAlive) { app.keepAlive = it; render() }))
         if (app.keepAlive) item("防止被系统清理", if (batteryFree()) "电池已不限制" else "去设置") { keepAlive() }

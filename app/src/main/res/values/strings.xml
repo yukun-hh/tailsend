@@ -1,1 +1,5 @@
-<resources><string name="app_name">TailSend</string></resources>
+<resources>
+    <string name="app_name">TailSend</string>
+    <string name="shot_access">TailSend 截图</string>
+    <string name="shot_access_desc">只用来给悬浮球的“截图发送”截屏：打开后截图不再每次弹“共享屏幕”确认。不读取屏幕上的文字，也不监听你的操作。</string>
+</resources>
