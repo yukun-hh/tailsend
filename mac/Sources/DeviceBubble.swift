@@ -50,14 +50,21 @@ final class Bubbles {
     func refresh() {
         for b in bubbles.values { b.refresh() }
         // 没开球的设备发来的请求，放到右上角的通用请求窗
-        let orphan = Store.shared.requests.filter { bubbles[$0.value["fingerprint"] as? String ?? ""] == nil }
+        let orphan = Store.shared.requests.filter { bubbles[$0.value["fingerprint"] as? String ?? ""]?.isShown != true }
         requestsPanel.show(orphan)
     }
 
     /// 有新请求：对应的球自己展开面板。
     func requestArrived(_ ev: [String: Any]) {
-        if let b = bubbles[ev["fingerprint"] as? String ?? ""] { b.openPanel() }
+        if let b = bubbles[ev["fingerprint"] as? String ?? ""], b.isShown { b.openPanel() }
     }
+
+    /// 截图前把所有球和面板藏起来，截完再出现
+    func hideAllForCapture(_ hidden: Bool) {
+        for b in bubbles.values { b.setCaptureHidden(hidden) }
+    }
+
+    func pop(_ key: String) { bubbles[key]?.pastePop() }
 
     func markSeen(_ key: String) { lastSeen[key] = Date() }
     func unseen(_ key: String) -> Int {
@@ -89,18 +96,16 @@ final class DeviceBubble: NSObject {
         view.bubble = self
         panel.contentView = view
         panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        view.appear()
-        NSAnimationContext.runAnimationGroup { ctx in
-            ctx.duration = 0.25
-            panel.animator().alphaValue = 1
-        }
+        // 先不显示，第一次 refresh 看在不在线再决定
     }
 
     func place(_ origin: NSPoint) { panel.setFrameOrigin(origin) }
     var frame: NSRect { panel.frame }
 
     func close() {
+        offlineCheck?.invalidate()
+        offlineCheck = nil
+        shown = false
         devicePanel?.close()
         let p = panel
         NSAnimationContext.runAnimationGroup({ ctx in
@@ -108,6 +113,70 @@ final class DeviceBubble: NSObject {
             p.animator().alphaValue = 0
         }, completionHandler: { p.orderOut(nil) })
     }
+
+    /// 截图时藏、离线时藏，两个都没有才显示
+    private var captureHidden = false
+    private var offlineHidden = true
+    private var shown = false
+    private var offlineSince: Date?
+    private var offlineCheck: Timer?
+
+    func setCaptureHidden(_ hidden: Bool) {
+        if hidden { devicePanel?.close() }
+        captureHidden = hidden
+        // 截图要马上藏、马上回来，不做动画
+        if shown { panel.alphaValue = hidden ? 0 : 1 }
+    }
+
+    /// 离线超过一会儿就藏起来（刚启动还没找到设备时直接不显示），在线了再弹出来
+    private func updateOffline(online: Bool) {
+        let grace: TimeInterval = 20
+        if online || !Store.shared.hideOfflineBubbles {
+            offlineSince = nil
+            offlineCheck?.invalidate(); offlineCheck = nil
+            setOfflineHidden(false)
+            return
+        }
+        if offlineSince == nil { offlineSince = Date() }
+        let justLaunched = Date().timeIntervalSince(AppStart.time) < 15 && !shown
+        let gone = Date().timeIntervalSince(offlineSince!)
+        if justLaunched || gone >= grace {
+            setOfflineHidden(true)
+        } else if offlineCheck == nil {
+            offlineCheck = Timer.scheduledTimer(withTimeInterval: grace - gone + 0.5, repeats: false) { [weak self] _ in
+                self?.offlineCheck = nil
+                self?.refresh()
+            }
+        }
+    }
+
+    private func setOfflineHidden(_ hidden: Bool) {
+        offlineHidden = hidden
+        if hidden, shown {
+            shown = false
+            devicePanel?.close()
+            let p = panel
+            NSAnimationContext.runAnimationGroup({ ctx in
+                ctx.duration = 0.25
+                p.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                if self?.shown == false { p.orderOut(nil) }
+            })
+        } else if !hidden, !shown {
+            shown = true
+            panel.alphaValue = 0
+            panel.orderFrontRegardless()
+            view.appear()
+            if captureHidden { return }
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.25
+                panel.animator().alphaValue = 1
+            }
+        }
+    }
+
+    /// 球是不是正显示着（离线藏起来时为 false）
+    var isShown: Bool { shown }
 
     /// 拖着球挪位置时面板先藏起来，放手后在新位置重新出现
     private var panelHiddenForMove = false
@@ -183,6 +252,8 @@ final class DeviceBubble: NSObject {
         view.subtitleColor = tint
         view.waiting = waiting
         view.online = dev?.online ?? false
+        // 发现列表有时比对方发来的请求慢一步：它在发东西过来就算在线
+        updateOffline(online: (dev?.online ?? false) || !store.requests(from: key).isEmpty || !store.receiving(from: key).isEmpty)
         view.alert = !store.requests(from: key).isEmpty
         view.badge = Bubbles.shared.unseen(key)
         // 进度：发给它的、从它收的，取一个
@@ -294,6 +365,51 @@ func sendClipboard(to key: String) {
     readDrop(NSPasteboard.general) { payload in
         guard let payload else { Toast.show("剪贴板是空的"); return }
         send(payload, to: key)
+    }
+}
+
+/// 框选截图（Esc 取消），截好直接发给这台设备。截的时候所有球先藏起来。
+func screenshotAndSend(to key: String) {
+    guard CGPreflightScreenCaptureAccess() else {
+        CGRequestScreenCaptureAccess()
+        Toast.show("先在“系统设置 › 隐私与安全性 › 录屏与系统录音”里允许 TailSend，再试一次")
+        return
+    }
+    let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("TailSend/screenshots")
+    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    // 只留最近 20 张
+    if let old = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey]) {
+        let sorted = old.sorted {
+            let a = (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            let b = (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+            return a > b
+        }
+        for u in sorted.dropFirst(20) { try? FileManager.default.removeItem(at: u) }
+    }
+    let f = DateFormatter()
+    f.dateFormat = "yyyy-MM-dd HH.mm.ss"
+    let url = dir.appendingPathComponent("截图 \(f.string(from: Date())).png")
+
+    Bubbles.shared.hideAllForCapture(true)
+    // 等菜单和球淡出再开始框选
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        p.arguments = ["-i", "-x", url.path]
+        p.terminationHandler = { _ in
+            DispatchQueue.main.async {
+                Bubbles.shared.hideAllForCapture(false)
+                // 按了 Esc 就没有文件，什么都不做
+                guard FileManager.default.fileExists(atPath: url.path) else { return }
+                Bubbles.shared.pop(key)
+                send(.files([url]), to: key)
+            }
+        }
+        do { try p.run() } catch {
+            Bubbles.shared.hideAllForCapture(false)
+            Toast.show("截图没打开：\(error.localizedDescription)")
+        }
     }
 }
 
@@ -590,7 +706,7 @@ final class DevicePanel: NSObject {
             }
         }
 
-        // 发送靠拖到球上或在面板上按 ⌘V，不再放按钮
+        // 发送靠拖到球上或在面板上按 ⌘V；只放截图和历史两个按钮
         let hint = NSTextField(labelWithString: "拖到球上或按 ⌘V 发送")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .tertiaryLabelColor
@@ -600,6 +716,10 @@ final class DevicePanel: NSObject {
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let actions = NSStackView(views: [
             hint, spacer,
+            PillButton("截图", symbol: "camera.viewfinder") { [weak self] in
+                guard let key = self?.bubble?.key else { return }
+                screenshotAndSend(to: key)
+            },
             PillButton(showingHistory ? "收起" : "历史", symbol: showingHistory ? "chevron.up" : "clock.arrow.circlepath") { [weak self] in
                 guard let self else { return }
                 self.showingHistory.toggle()

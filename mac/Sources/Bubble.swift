@@ -468,6 +468,7 @@ final class BubbleView: NSView {
         let m = NSMenu()
         m.addItem(ClosureMenuItem(title: "发送剪贴板") { sendClipboard(to: bubble.key) })
         m.addItem(ClosureMenuItem(title: "选择文件发送…") { pickAndSend(to: bubble.key) })
+        m.addItem(ClosureMenuItem(title: "截图发送…") { screenshotAndSend(to: bubble.key) })
         m.addItem(.separator())
         m.addItem(ClosureMenuItem(title: "改名…") { bubble.rename() })
         m.addItem(ClosureMenuItem(title: "隐藏这个球") { Bubbles.shared.hide(bubble.key) })

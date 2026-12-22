@@ -73,7 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         // 开着球、但现在列表里没有的设备（离线太久）
         for (key, info) in store.bubbles where store.device(key) == nil {
-            menu.addItem(ClosureMenuItem(title: "\(info["alias"] as? String ?? "设备")  —  离线", checked: true) { Bubbles.shared.hide(key) })
+            menu.addItem(ClosureMenuItem(title: "\(store.displayName(key, fallback: info["alias"] as? String ?? "设备"))  —  " + (store.hideOfflineBubbles ? "离线，在线了球会出现" : "离线"), checked: true) { Bubbles.shared.hide(key) })
         }
 
         if !store.devices.isEmpty {
@@ -84,6 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let sub = NSMenu()
                 sub.addItem(ClosureMenuItem(title: "发送剪贴板") { sendClipboard(to: d.key) })
                 sub.addItem(ClosureMenuItem(title: "选择文件发送…") { pickAndSend(to: d.key) })
+                sub.addItem(ClosureMenuItem(title: "截图发送…") { screenshotAndSend(to: d.key) })
                 if d.favorite {
                     sub.addItem(.separator())
                     sub.addItem(ClosureMenuItem(title: "从手动添加里删掉") { store.removeFavorite(host: d.favHost) })
@@ -207,6 +208,7 @@ final class SettingsWindow: NSObject, NSTextFieldDelegate {
             [NSGridCell.emptyContentView, check("其他文件复制到剪贴板（访达里能粘贴）", store.copyFiles) { store.copyFiles = $0 }],
             [NSGridCell.emptyContentView, check("自己设备发来的文字直接复制到剪贴板", store.copyTexts) { store.copyTexts = $0 }],
             [label("悬浮球面板"), keepPicker],
+            [NSGridCell.emptyContentView, check("离线设备的球先藏起来，在线了再出现", store.hideOfflineBubbles) { store.hideOfflineBubbles = $0; Bubbles.shared.refresh() }],
             [label("网络"), check("在局域网里收发、发现设备", store.lan) { store.lan = $0 }],
             [label("启动"), check("登录 Mac 时自动打开", LoginItem.enabled) { LoginItem.enabled = $0 }],
             [label("本机指纹"), label(String(Core.shared.fingerprint().prefix(24)) + "…", size: 11, color: .secondaryLabelColor)],

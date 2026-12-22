@@ -79,6 +79,12 @@ final class Store {
         set { defaults.set(newValue, forKey: "copyImages") }
     }
     /// 复制到剪贴板的图片超过 1 MB 先压缩
+    /// 离线设备的球先藏起来，在线了再出现
+    var hideOfflineBubbles: Bool {
+        get { defaults.object(forKey: "hideOfflineBubbles") as? Bool ?? true }
+        set { defaults.set(newValue, forKey: "hideOfflineBubbles") }
+    }
+
     var compressClipImages: Bool {
         get { defaults.object(forKey: "compressClipImages") as? Bool ?? true }
         set { defaults.set(newValue, forKey: "compressClipImages") }
