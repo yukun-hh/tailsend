@@ -70,6 +70,8 @@ class Balls(private val ctx: Context, private val app: TailApp) {
         override fun onLowMemory() { thumbs.evictAll() }
     }
     private var started = false
+    /** 球菜单“截图发送…”交给它（TailService 给）。 */
+    var shooter: Shooter? = null
 
     fun start() {
         if (started) return
@@ -107,9 +109,8 @@ class Balls(private val ctx: Context, private val app: TailApp) {
             "balls" -> sync()
             "request" -> if (!ev.optBoolean("auto")) {
                 val fp = ev.optString("fingerprint")
-                val ball = shown.values.firstOrNull { it.conf.owns(fp) }
-                refreshAll()
-                ball?.requestArrived()
+                refreshAll() // 发请求的算在线：藏着的球这时出来
+                shown.values.firstOrNull { it.conf.owns(fp) && it.showing }?.requestArrived()
             }
             "receive" -> {
                 val fp = ev.optString("fingerprint")
@@ -139,6 +140,27 @@ class Balls(private val ctx: Context, private val app: TailApp) {
     fun refreshAll() {
         val devs = app.devices()
         shown.values.forEach { it.refresh(devs) }
+    }
+
+    // ---------- 截图发送用：先把所有球、面板、菜单藏起来，截完再出来 ----------
+    fun conceal() {
+        menu.dismiss(false)
+        popup.hide(false)
+        shown.values.forEach { it.conceal() }
+    }
+
+    fun reveal() {
+        shown.values.forEach { it.reveal() }
+        popup.refresh()
+    }
+
+    fun titleOf(id: String) = shown[id]?.let { app.nickOf(it.conf)?.label?.ifEmpty { null } ?: app.titleOf(it.conf) } ?: ""
+    fun centerOf(id: String) = shown[id]?.takeIf { it.showing }?.screenCenter()
+    fun gulp(id: String) = shown[id]?.gulp()
+    fun sendFile(id: String, file: java.io.File, mime: String) {
+        val ball = shown[id] ?: return
+        val fd = try { android.os.ParcelFileDescriptor.open(file, android.os.ParcelFileDescriptor.MODE_READ_ONLY).detachFd() } catch (e: Exception) { app.toast("发送失败：${e.message}"); return }
+        ball.sendFiles(JSONArray().put(JSONObject().put("name", file.name).put("mime", mime).put("size", file.length()).put("fd", fd)))
     }
 
     /** 只开一个面板：开这个就收起别的。 */
@@ -174,6 +196,13 @@ class Balls(private val ctx: Context, private val app: TailApp) {
         ).apply { gravity = Gravity.TOP or Gravity.START }
         private var attached = false
         private var moveAnim: android.animation.ValueAnimator? = null
+        /** 离线藏起来了（窗口拿掉）。跟截图时临时藏（concealed）分开记。 */
+        private var away = false
+        private var concealed = false
+        private var offSince = 0L
+        private val recheck = Runnable { dev = app.devices().firstOrNull { conf.matches(it) }; updateAway(); paint() }
+        /** 现在屏幕上看得到。 */
+        val showing get() = !away && !concealed
 
         // 面板：透明窗口里放一张带阴影的卡片（四周留边给阴影）
         private val margin = ctx.dp(20)
@@ -207,8 +236,10 @@ class Balls(private val ctx: Context, private val app: TailApp) {
             root.addView(face, FrameLayout.LayoutParams(winW, winH))
             root.addView(target, FrameLayout.LayoutParams(winW, winH))
             place(false)
-            try { wm.addView(root, lp); attached = true } catch (e: Exception) { android.util.Log.w(TailApp.TAG, "ball", e) }
-            face.appear()
+            dev = app.devices().firstOrNull { conf.matches(it) }
+            // 刚启动还没找到的设备：直接不显示，在线了再出来（不先出现再消失）
+            away = app.hideOffline && !online()
+            if (!away) attach()
 
             scroll = ScrollView(ctx).apply {
                 addView(panelBody)
@@ -232,8 +263,51 @@ class Balls(private val ctx: Context, private val app: TailApp) {
             }
         }
 
+        private fun attach() {
+            if (attached) return
+            place(false)
+            try { wm.addView(root, lp); attached = true } catch (e: Exception) { android.util.Log.w(TailApp.TAG, "ball", e); return }
+            if (concealed) { root.alpha = 0f; root.visibility = View.INVISIBLE }
+            face.appear()
+        }
+
+        /** 对方在线：发现列表里在线，或者正在发请求、正在传东西过来（发现有时比请求慢一步）。 */
+        private fun online() = dev?.online == true || requests().isNotEmpty() || receiving() != null
+
+        /** 离线超过 20 秒就淡出藏起来，在线了弹出来（位置不变）。 */
+        private fun updateAway() {
+            app.main.removeCallbacks(recheck)
+            if (!app.hideOffline || online()) { offSince = 0; setAway(false); return }
+            if (away) return
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (offSince == 0L) offSince = now
+            val left = OFFLINE_MS - (now - offSince)
+            if (left <= 0) setAway(true) else app.main.postDelayed(recheck, left + 200)
+        }
+
+        private fun setAway(v: Boolean) {
+            if (away == v) return
+            away = v
+            if (!v) {
+                if (!attached) { attach(); return }
+                // 还在淡出就又在线了：原地弹回来
+                face.animate().cancel()
+                face.animate().alpha(1f).setDuration(180).start()
+                face.scaleTo(1f)
+                return
+            }
+            hidePanel()
+            if (!attached) return
+            face.scaleTo(0.3f, Spring.SNAPPY)
+            face.animate().alpha(0f).setDuration(220).withEndAction {
+                if (away && attached) { attached = false; try { wm.removeView(root) } catch (_: Exception) {} }
+                face.alpha = 1f
+            }.start()
+        }
+
         /** animate：用户关掉的球缩小消失；服务停了直接拿掉。 */
         fun remove(animate: Boolean) {
+            app.main.removeCallbacks(recheck)
             hidePanel(false)
             moveAnim?.cancel()
             fun gone() { if (attached) { attached = false; try { wm.removeView(root) } catch (_: Exception) {} } }
@@ -311,12 +385,14 @@ class Balls(private val ctx: Context, private val app: TailApp) {
 
         fun refresh(devs: List<Dev>) {
             dev = devs.firstOrNull { conf.matches(it) }
+            updateAway()
             paint()
             if (panelShown) buildPanel()
         }
 
         /** 传输进度变了：只重画球面和面板里的进度那一块。 */
         fun progress() {
+            if (away) updateAway() // 藏着的设备开始传东西过来：算在线
             paint()
             if (panelShown) fillProgress()
         }
@@ -439,12 +515,13 @@ class Balls(private val ctx: Context, private val app: TailApp) {
             }
         }
 
-        /** 长按球：固定四项。菜单窗口有焦点，能直接读剪贴板。 */
+        /** 长按球：固定五项。菜单窗口有焦点，能直接读剪贴板。 */
         private fun showMenu() {
             hidePanel()
             menu.show(sx, sy, rad, listOf(
                 MenuItem("发送剪贴板") { sendClip(readClip()) },
                 MenuItem("选择文件发送…") { openApp(MainActivity.EXTRA_PICK) },
+                MenuItem("截图发送…") { shooter?.start(conf.id) },
                 null,
                 MenuItem("改名…") { startRename() },
                 MenuItem("隐藏这个球") { hideBall() },
@@ -483,6 +560,33 @@ class Balls(private val ctx: Context, private val app: TailApp) {
                 if (text.isNotEmpty()) send(null, text) else app.toast("剪贴板是空的")
             }
         }
+
+        fun sendFiles(files: JSONArray) = send(files, null)
+
+        fun conceal() {
+            concealed = true
+            hidePanel(false)
+            root.animate().cancel()
+            root.alpha = 0f
+            root.visibility = View.INVISIBLE
+        }
+
+        /** 截完图：截图前看得到的才放出来；离线藏着的（窗口已拿掉）还藏着。 */
+        fun reveal() {
+            if (!concealed) return
+            concealed = false
+            root.visibility = View.VISIBLE
+            root.animate().alpha(1f).setDuration(180).start()
+        }
+
+        fun screenCenter(): IntArray {
+            val loc = IntArray(2)
+            root.getLocationOnScreen(loc)
+            return intArrayOf(loc[0] + ccx, loc[1] + ccy)
+        }
+
+        /** 截图飞进来：先缩一下再弹回，跟拖放松手一样。 */
+        fun gulp() = face.scaleQuick(0.85f, 90) { face.scaleTo(1f) }
 
         /** 发送过程只在球上表现：波纹 → 进度 → 对勾 / 摇一下。 */
         private fun send(files: JSONArray?, text: String?) {
@@ -643,10 +747,12 @@ class Balls(private val ctx: Context, private val app: TailApp) {
                 }, matchWrap(if (i == 0) 0 else c.dp(8)))
             })
 
-            // 底部：左边一句提示，右边只有“历史”（发送靠拖到球上；剪贴板、选文件、隐藏都在长按菜单里）
+            // 底部：左边一句提示，右边“截图”“历史”（发送靠拖到球上；剪贴板、选文件、隐藏都在长按菜单里）
             add(c.horizontal {
                 gravity = Gravity.CENTER_VERTICAL
                 addView(c.text("拖到球上发送", 11f, R.color.muted).apply { maxLines = 1 }, weight())
+                addView(capsule("截图", R.drawable.ic_shot, pad = 10) { shooter?.start(conf.id) },
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = c.dp(6) })
                 addView(capsule(if (historyOpen) "收起" else "历史", R.drawable.ic_clock, pad = 10) { toggleHistory() },
                     LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             }, 12)
@@ -1001,11 +1107,11 @@ class Balls(private val ctx: Context, private val app: TailApp) {
             }
         }
 
-        fun dismiss() {
+        fun dismiss(animate: Boolean = true) {
             val r = root ?: return
             root = null
             val card = r.getChildAt(0)
-            if (card == null) { try { wm.removeView(r) } catch (_: Exception) {}; return }
+            if (card == null || !animate) { try { wm.removeView(r) } catch (_: Exception) {}; return }
             card.animate().cancel()
             card.animate().alpha(0f).setDuration(120).withEndAction { try { wm.removeView(r) } catch (_: Exception) {} }.start()
         }
@@ -1020,7 +1126,7 @@ class Balls(private val ctx: Context, private val app: TailApp) {
         fun refresh() {
             val ev = if (Settings.canDrawOverlays(ctx)) app.requests.values.firstOrNull { r ->
                 val fp = r.optString("fingerprint")
-                shown.values.none { it.conf.owns(fp) }
+                shown.values.none { it.conf.owns(fp) && it.showing }
             } else null
             if (ev == null) { hide(); return }
             if (ev.optString("id") == showingId) return
@@ -1102,6 +1208,7 @@ class Balls(private val ctx: Context, private val app: TailApp) {
         private val SELF = Any()
         private const val HISTORY_PAGE = 24
         private const val LONG_MS = 480L
+        private const val OFFLINE_MS = 20_000L
         private val MIMES = arrayOf("image/*", "video/*", "audio/*", "text/*", "application/*", "font/*", "model/*")
         private const val PANEL_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED

@@ -13,7 +13,7 @@ android {
         minSdk = 29
         targetSdk = 36
         versionCode = version.getProperty("code").toInt()
-        versionName = version.getProperty("name")
+        versionName = version.getProperty("name") + "." + version.getProperty("code") // 显示成 0.1.7：每次发布都看得出变了
         ndk { abiFilters += "arm64-v8a" }
     }
     buildTypes {

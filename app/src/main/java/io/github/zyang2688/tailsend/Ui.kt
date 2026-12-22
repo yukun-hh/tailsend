@@ -199,10 +199,16 @@ fun viaLabel(via: String) = when (via) {
 }
 
 /** 一行设备：头像、名字、型号、走哪条路。ball 表示开了悬浮球，seed 定头像颜色。 */
-fun Context.deviceRow(dev: Dev, ball: Boolean = false, nick: Nick? = null, onClick: () -> Unit): View {
+fun Context.deviceRow(dev: Dev, ball: Boolean = false, nick: Nick? = null, hideOffline: Boolean = false, onClick: () -> Unit): View {
     val own = dev.alias.ifEmpty { dev.favHost }
     val name = nick?.title?.ifEmpty { null } ?: own
-    val sub = listOfNotNull(dev.model.ifEmpty { null }, if (!dev.online) "离线" else null, if (ball) "悬浮球" else null).joinToString(" · ")
+    val sub = listOfNotNull(dev.model.ifEmpty { null },
+        when {
+            dev.online -> if (ball) "悬浮球" else null
+            ball && hideOffline -> "离线，在线了球会出现"
+            ball -> "离线 · 悬浮球"
+            else -> "离线"
+        }).joinToString(" · ")
     val chips = horizontal {
         for (via in dev.vias.ifEmpty { if (dev.favorite) listOf("manual") else emptyList() }) {
             addView(chip(viaLabel(via), if (via == "tailnet") R.color.accent else R.color.good), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) })

@@ -170,14 +170,14 @@ class MainActivity : Activity() {
         val devs = app.devices()
         val gone = app.balls.filter { b -> devs.none { b.matches(it) } }.map { Dev(it.key, it.name, "", "", false, false, it.favHost, emptyList()) }
         val all = devs + gone
-        specs += Spec("devices", all.joinToString { "${it.key}${it.alias}${it.model}${it.online}${it.vias}${it.favorite}${app.ballOf(it) != null}${app.nickOf(it)?.json()}" }) { devicesSection(all) }
+        specs += Spec("devices", all.joinToString { "${it.key}${it.alias}${it.model}${it.online}${it.vias}${it.favorite}${app.ballOf(it) != null}${app.nickOf(it)?.json()}" } + app.hideOffline) { devicesSection(all) }
 
         val groups = app.history.map { group(it) }.toSet()
         if (histFilter != null && histFilter !in groups) histFilter = null
         val matched = app.history.filter { histFilter == null || group(it) == histFilter }
         val hist = matched // 最多 80 条，全放进内嵌滚动里
         specs += Spec("received", "$histFilter ${matched.size} ${groups.size} " + hist.joinToString { it.uri + it.time + ago(it.time) }) { receivedSection(hist, matched.size) }
-        specs += Spec("settings", listOf(app.alias, app.pin.isEmpty(), app.autoMode, app.balls.size, app.lan, app.control, app.hostname, app.autoCopy, app.panelHours, batteryFree(), app.keepAlive,
+        specs += Spec("settings", listOf(app.alias, app.pin.isEmpty(), app.autoMode, app.balls.size, app.lan, app.control, app.hostname, app.autoCopy, app.panelHours, batteryFree(), app.keepAlive, app.hideOffline,
             app.extra?.settingsSig()).toString()) { settingsSection() }
 
         // 不要了的块：收起（有过渡）
@@ -273,7 +273,7 @@ class MainActivity : Activity() {
         else "点设备可以发东西，或者给它开一个悬浮球：把文件拖到球上就直接发过去。",
         divider = 68,
     ) {
-        for (d in all) addView(deviceRow(d, app.ballOf(d) != null, app.nickOf(d)) { deviceMenu(d) })
+        for (d in all) addView(deviceRow(d, app.ballOf(d) != null, app.nickOf(d), app.hideOffline) { deviceMenu(d) })
         addView(row("刷新", titleColor = R.color.accent) { Thread { app.engine.refresh() }.start(); app.toast("正在找…") })
         addView(row("手动添加设备…", titleColor = R.color.accent) { addDevice() })
     }
@@ -511,6 +511,8 @@ class MainActivity : Activity() {
             })
         }
         addView(row("悬浮球", value = if (app.balls.isEmpty()) "没开" else "${app.balls.size} 个"))
+        addView(row("离线设备的球先藏起来", if (app.hideOffline) "离线超过 20 秒就藏起来，在线了再出现" else "一直显示，离线时变淡",
+            trailing = toggle(app.hideOffline) { app.hideOffline = it; render() }))
         addView(row("常驻后台", if (app.keepAlive) "划掉 App、开机后也在后台收发，悬浮球一直在" else "从最近任务划掉 App 就完全退出，开机也不自动启动",
             trailing = toggle(app.keepAlive) { app.keepAlive = it; render() }))
         if (app.keepAlive) item("防止被系统清理", if (batteryFree()) "电池已不限制" else "去设置") { keepAlive() }

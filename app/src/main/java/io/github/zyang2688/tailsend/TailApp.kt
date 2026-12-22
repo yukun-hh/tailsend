@@ -207,6 +207,10 @@ class TailApp : Application(), Platform {
                 if (v) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 android.content.pm.PackageManager.DONT_KILL_APP)
         }
+    /** 离线设备的球先藏起来（离线超过 20 秒），在线了再出现；关掉就一直显示、离线变淡。 */
+    var hideOffline: Boolean
+        get() = flag("hideOffline", true)
+        set(v) { putFlag("hideOffline", v); dispatch(JSONObject().put("type", "balls")) }
     /** 悬浮球面板里显示多久以内收到的（小时；0 = 全部）。 */
     var panelHours: Int get() = prefs.getInt("panelHours", 24); set(v) { prefs.edit().putInt("panelHours", v).apply() }
     var control: String get() = str("control"); set(v) = put("control", v.trim())
